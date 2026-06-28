@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Equilibrium Growth Fund — Live Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root{
+    /* Wealthsimple-inspired dark theme: warm near-black, off-white text, mint accent */
+    --bg:#0f1011; --bg2:#151617; --panel:#1a1c1e; --panel2:#25282b; --border:#2b2e32;
+    --txt:#f5f4f1; --muted:#9b9da2; --muted2:#6a6d73;
+    --green:#1ecb97; --green-dim:#159e85; --red:#ff5d57; --red-dim:#c0453f;
+    --accent:#cdee5a; --blue:#6ea8ff;
+    --fin:#6ea8ff; --comm:#b388ff; --staples:#1ecb97; --health:#ffa657; --cash:#5a5e64;
+    --shadow:0 10px 34px rgba(0,0,0,.5);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{background:var(--bg);color:var(--txt);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+  body{padding:0 0 60px}
+  a{color:var(--blue);text-decoration:none}
+  .wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+  .pos{color:var(--green)} .neg{color:var(--red)}
+  .mono{font-variant-numeric:tabular-nums;font-feature-settings:"tnum"}
+
+  /* Top bar */
+  header.top{position:sticky;top:0;z-index:30;background:rgba(10,13,18,.86);backdrop-filter:blur(10px);border-bottom:1px solid var(--border)}
+  .top-inner{display:flex;align-items:center;justify-content:space-between;height:62px}
+  .brand{display:flex;align-items:center;gap:12px}
+  .brand .logo{width:34px;height:34px;border-radius:9px;background:linear-gradient(135deg,#eceadf,#cfcab7);display:flex;align-items:center;justify-content:center;color:#1a1a16;font-weight:800;font-size:18px}
+  .brand .logo svg{width:22px;height:22px}
+  .tkr-badge svg{width:21px;height:21px}
+  .brand h1{font-size:16px;font-weight:700;letter-spacing:.2px}
+  .brand .sub{font-size:11px;color:var(--muted);font-weight:500}
+  .status{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);background:var(--panel);border:1px solid var(--border);padding:7px 12px;border-radius:20px}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--muted2);box-shadow:0 0 0 0 rgba(22,199,132,.5)}
+  .dot.live{background:var(--green);animation:pulse 2s infinite}
+  .dot.warn{background:var(--accent)}
+  .dot.err{background:var(--red)}
+  @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(22,199,132,.5)}70%{box-shadow:0 0 0 7px rgba(22,199,132,0)}100%{box-shadow:0 0 0 0 rgba(22,199,132,0)}}
+
+  /* Hero summary */
+  .hero{padding:26px 0 10px}
+  .nw-label{font-size:13px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.6px}
+  .nw{font-size:44px;font-weight:800;letter-spacing:-1px;margin-top:2px}
+  .nw-sub{display:flex;gap:18px;flex-wrap:wrap;margin-top:8px;font-size:15px;font-weight:600}
+  .nw-sub .chip{display:flex;align-items:center;gap:6px}
+  .cards{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:22px}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:16px 18px}
+  .card .k{font-size:12px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.5px}
+  .card .v{font-size:23px;font-weight:700;margin-top:6px}
+  .card .v.small{font-size:18px}
+  .card .x{font-size:13px;color:var(--muted);margin-top:3px;font-weight:500}
+
+  /* Layout */
+  .grid{display:grid;grid-template-columns:1fr 416px;gap:18px;margin-top:24px;align-items:start}
+  .section-h{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+  .section-h h2{font-size:16px;font-weight:700}
+  .panel{background:var(--panel);border:1px solid var(--border);border-radius:16px;overflow:hidden}
+
+  /* Controls */
+  .controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  select,button.btn{background:var(--panel2);color:var(--txt);border:1px solid var(--border);border-radius:9px;padding:7px 11px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit}
+  select:hover,button.btn:hover{border-color:#3a4756}
+  button.btn.ghost{background:transparent}
+  .pill-btn{background:var(--panel2);border:1px solid var(--border);color:var(--accent);border-radius:9px;padding:7px 13px;font-size:13px;font-weight:700;cursor:pointer}
+  .pill-btn:hover{background:#202a36}
+
+  /* Holdings table */
+  table{width:100%;border-collapse:collapse}
+  thead th{font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);font-weight:600;text-align:right;padding:12px 14px;border-bottom:1px solid var(--border);cursor:pointer;user-select:none;white-space:nowrap}
+  thead th.l{text-align:left}
+  thead th:hover{color:var(--txt)}
+  thead th .arr{opacity:.5;font-size:9px}
+  tbody td{padding:13px 14px;border-bottom:1px solid var(--border);text-align:right;font-size:14px;font-variant-numeric:tabular-nums}
+  tbody tr{cursor:pointer;transition:background .12s}
+  tbody tr:hover{background:#1b232e}
+  tbody tr:last-child td{border-bottom:none}
+  .sec-row td{background:#11161d;font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);font-weight:700;text-align:left;padding:8px 14px}
+  .stock-cell{display:flex;align-items:center;gap:11px;text-align:left}
+  .tkr-badge{width:36px;height:36px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:12px;color:#0a0d12;flex-shrink:0;background:#fff;overflow:hidden}
+  .tkr-badge img{width:100%;height:100%;object-fit:contain;padding:5px;background:#fff;display:block}
+  .tkr-badge.noimg{font-size:12px}
+  .stock-cell .nm{font-weight:600;font-size:14px}
+  .stock-cell .tk{font-size:12px;color:var(--muted);font-weight:500}
+  .flash-up{animation:fu .8s} .flash-dn{animation:fd .8s}
+  @keyframes fu{0%{background:rgba(22,199,132,.22)}100%{background:transparent}}
+  @keyframes fd{0%{background:rgba(234,57,67,.22)}100%{background:transparent}}
+  .badge{display:inline-block;font-size:10px;font-weight:700;padding:2px 7px;border-radius:6px;text-transform:uppercase;letter-spacing:.4px}
+
+  /* Allocation panel */
+  .alloc-body{padding:20px}
+  .seg{display:flex;gap:4px;background:var(--panel2);border:1px solid var(--border);border-radius:11px;padding:4px;margin-bottom:16px}
+  .seg button{flex:1;background:transparent;border:none;color:var(--muted);font-weight:700;font-size:13px;padding:8px 6px;border-radius:8px;cursor:pointer;font-family:inherit}
+  .seg button.on{background:var(--accent);color:#15170a}
+  .donut-wrap{height:272px;margin-bottom:8px;display:flex;align-items:center;justify-content:center}
+  .donut-box{width:248px;height:248px;position:relative}
+  .donut-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none}
+  .donut-center .a{font-size:11px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.5px}
+  .donut-center .b{font-size:23px;font-weight:800}
+  .legend{margin-top:8px}
+  .legend .row{display:flex;align-items:center;justify-content:space-between;padding:7px 2px;font-size:13px;border-top:1px solid var(--border)}
+  .legend .row .lft{display:flex;align-items:center;gap:9px}
+  .legend .sw{width:11px;height:11px;border-radius:3px}
+  .legend .pct{font-weight:700;font-variant-numeric:tabular-nums}
+  .legend .amt{color:var(--muted);font-size:12px;margin-left:8px}
+
+  /* Strategy + thesis boxes */
+  .strategy{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:20px}
+  .sbox{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:16px 18px}
+  .sbox h3{display:flex;align-items:center;gap:9px;font-size:12.5px;font-weight:700;color:var(--txt);margin-bottom:9px;text-transform:uppercase;letter-spacing:.4px}
+  .sbox h3::before{content:"";width:3px;height:14px;border-radius:2px;background:var(--accent)}
+  .sbox p{font-size:13px;line-height:1.6;color:var(--muted)}
+  .pill-row{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px}
+  .sp{font-size:11px;font-weight:700;padding:4px 9px;border-radius:7px}
+
+  /* Modal */
+  .overlay{position:fixed;inset:0;background:rgba(4,6,9,.72);backdrop-filter:blur(4px);z-index:50;display:none;align-items:flex-start;justify-content:center;padding:40px 16px;overflow-y:auto}
+  .overlay.open{display:flex}
+  .modal{background:var(--bg2);border:1px solid var(--border);border-radius:18px;width:100%;max-width:780px;box-shadow:var(--shadow);animation:rise .22s ease}
+  @keyframes rise{from{transform:translateY(14px);opacity:0}to{transform:translateY(0);opacity:1}}
+  .modal-h{display:flex;align-items:flex-start;justify-content:space-between;padding:22px 24px 14px}
+  .modal-title{display:flex;align-items:center;gap:13px}
+  .modal-title .nm{font-size:19px;font-weight:700}
+  .modal-title .tk{font-size:13px;color:var(--muted);font-weight:500}
+  .x-btn{background:var(--panel2);border:1px solid var(--border);color:var(--muted);width:34px;height:34px;border-radius:9px;font-size:18px;cursor:pointer;line-height:1}
+  .x-btn:hover{color:var(--txt)}
+  .modal-price{padding:0 24px}
+  .modal-price .p{font-size:34px;font-weight:800;letter-spacing:-.5px}
+  .modal-price .c{font-size:15px;font-weight:700;margin-top:2px}
+  .tf-row{display:flex;gap:7px;padding:18px 24px 6px;flex-wrap:wrap}
+  .tf{background:var(--panel2);border:1px solid var(--border);color:var(--muted);padding:6px 14px;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer}
+  .tf.active{background:var(--accent);color:#1a1206;border-color:var(--accent)}
+  .chart-box{padding:8px 18px 16px;height:280px;position:relative}
+  .chart-load{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:13px}
+  .metrics{padding:6px 24px 26px}
+  .metrics h3{font-size:12px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);margin:14px 0 10px;font-weight:700}
+  .mgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+  .mcell{background:var(--panel);border:1px solid var(--border);border-radius:11px;padding:11px 13px}
+  .mcell .mk{font-size:11px;color:var(--muted);font-weight:600}
+  .mcell .mv{font-size:16px;font-weight:700;margin-top:4px;font-variant-numeric:tabular-nums}
+  .posbar{display:flex;padding:16px 24px 8px}
+  .pstat{flex:1;padding:0 16px;border-left:1px solid var(--border)}
+  .pstat:first-child{border-left:none;padding-left:0}
+  .pstat .pk{font-size:11px;color:var(--muted);font-weight:600;white-space:nowrap}
+  .pstat .pv{font-size:17px;font-weight:700;margin-top:4px;font-variant-numeric:tabular-nums}
+  #mBody{margin-top:2px}
+  .msec{margin-top:18px}
+  .msec:first-child{margin-top:8px}
+  .msec-h{display:flex;align-items:center;gap:11px;font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--accent);font-weight:700;margin-bottom:4px}
+  .msec-h::after{content:"";flex:1;height:1px;background:var(--border)}
+  .mrows{display:grid;grid-template-columns:1fr 1fr;gap:0 32px}
+  .mrow{display:flex;align-items:baseline;justify-content:space-between;padding:9px 2px;border-bottom:1px solid var(--border)}
+  .mrow .ml{font-size:13px;color:var(--muted)}
+  .mrow .mv{font-size:15px;font-weight:700;font-variant-numeric:tabular-nums}
+
+  footer{color:var(--muted2);font-size:12px;text-align:center;margin-top:34px;line-height:1.7}
+  .banner{display:none;background:rgba(240,136,62,.12);border:1px solid rgba(240,136,62,.4);color:#f0883e;border-radius:11px;padding:11px 15px;font-size:13px;margin-top:16px;font-weight:600}
+  .banner.show{display:block}
+  @media(max-width:920px){.grid{grid-template-columns:1fr}.strategy{grid-template-columns:1fr}.cards{grid-template-columns:repeat(2,1fr)}.mgrid{grid-template-columns:repeat(2,1fr)}.posbar{grid-template-columns:repeat(2,1fr)}.nw{font-size:36px}.hide-sm{display:none}}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap top-inner">
+  <div class="brand">
+    <div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="M7 21h10"/><path d="M12 3v18"/><path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/></svg></div>
+    <div><h1>Equilibrium Growth Fund</h1><div class="sub">Live Investment Dashboard</div></div>
+  </div>
+  <div class="status" id="status"><span class="dot" id="dot"></span><span id="statusTxt">Last updated —</span></div>
+</div></header>
+
+<div class="wrap">
+  <div class="banner" id="banner"></div>
+
+  <section class="hero">
+    <div class="nw-label">Net Worth</div>
+    <div class="nw mono" id="netWorth">$1,000,000.00</div>
+    <div class="nw-sub">
+      <span class="chip">Total Return <span id="totRet" class="mono">$0.00</span> <span id="totRetPct" class="mono">(0.00%)</span></span>
+      <span class="chip" style="color:var(--muted)">Today <span id="dayRet" class="mono">$0.00</span> <span id="dayRetPct" class="mono">(0.00%)</span></span>
+    </div>
+
+    <div class="strategy">
+      <div class="sbox">
+        <h3>Objective &amp; Strategy</h3>
+        <p>Targets consistent, moderately-high returns while protecting the fund&#8217;s stability. It leans into sectors positioned for today&#8217;s slow-growth, higher-for-longer rate climate and pairs them with steady, defensive holdings &mdash; a balanced approach that seeks growth without sacrificing stability, while avoiding highly leveraged sectors and speculative, high-multiple technology.</p>
+      </div>
+      <div class="sbox">
+        <h3>Investment Thesis</h3>
+        <p>Own financially strong companies and let quality, not speculation, drive returns. Large, well-capitalized banks are the core engine as elevated rates lift net interest margins; quality communication-services names add fairly-priced growth; staples and health care provide low-beta defensive ballast.</p>
+        <div class="pill-row">
+          <span class="sp" style="background:rgba(110,168,255,.16);color:#6ea8ff">Financials &middot; core</span>
+          <span class="sp" style="background:rgba(179,136,255,.16);color:#b388ff">Comm Services &middot; growth</span>
+          <span class="sp" style="background:rgba(30,203,151,.16);color:#1ecb97">Staples + Health &middot; defense</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="cards">
+      <div class="card"><div class="k">Invested (at cost)</div><div class="v mono">$929,086.90</div><div class="x">June 26, 2026 close</div></div>
+      <div class="card"><div class="k">Market Value</div><div class="v mono" id="mktVal">$929,086.90</div><div class="x" id="mktValX">8 holdings</div></div>
+      <div class="card"><div class="k">Cash</div><div class="v mono">$70,913.10</div><div class="x">7.09% of fund</div></div>
+      <div class="card"><div class="k">Portfolio</div><div class="v small"><button class="pill-btn" onclick="openPortfolio()">View metrics ▸</button></div><div class="x">Fund-level key statistics</div></div>
+    </div>
+  </section>
+
+  <div class="grid">
+    <div class="panel">
+      <div style="padding:16px 16px 0"><div class="section-h">
+        <h2>Holdings</h2>
+        <div class="controls">
+          <select id="filterSector" onchange="render()"></select>
+          <select id="sortBy" onchange="render()">
+            <option value="ret">Return %</option>
+            <option value="day">Today %</option>
+            <option value="val">Market value</option>
+            <option value="weight">Weight</option>
+            <option value="price">Price</option>
+            <option value="name">Name</option>
+            <option value="sector">Sector</option>
+          </select>
+          <button class="btn" id="sortDirBtn" onclick="toggleDir()" title="Toggle ascending / descending">↓ Desc</button>
+        </div>
+      </div></div>
+      <div style="overflow-x:auto">
+      <table id="tbl">
+        <thead><tr>
+          <th class="l" data-s="name">Holding</th>
+          <th data-s="shares" class="hide-sm">Shares</th>
+          <th data-s="cost" class="hide-sm">Avg Cost</th>
+          <th data-s="price">Price</th>
+          <th data-s="val">Mkt Value</th>
+          <th data-s="ret">Return</th>
+          <th data-s="day">Today</th>
+        </tr></thead>
+        <tbody id="tbody"></tbody>
+      </table>
+      </div>
+    </div>
+
+    <div>
+      <div class="panel">
+        <div style="padding:16px 16px 0"><div class="section-h"><h2>Allocation</h2><span style="font-size:12px;color:var(--muted)" id="allocTotal"></span></div></div>
+        <div class="alloc-body">
+          <div class="seg" id="allocSeg">
+            <button class="on" data-m="sector" onclick="setAlloc('sector')">By sector</button>
+            <button data-m="stock" onclick="setAlloc('stock')">By holding</button>
+          </div>
+          <div class="donut-wrap"><div class="donut-box"><canvas id="donut"></canvas></div></div>
+          <div class="legend" id="legend"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <footer>
+    Live prices from Yahoo Finance · updates every 20s<br/>
+    Equilibrium Growth Fund · Not investment advice
+  </footer>
+</div>
+
+<!-- Modal -->
+<div class="overlay" id="overlay" onclick="if(event.target===this)closeModal()">
+  <div class="modal">
+    <div class="modal-h">
+      <div class="modal-title">
+        <div class="tkr-badge" id="mBadge">E</div>
+        <div><div class="nm" id="mName">—</div><div class="tk" id="mSub">—</div></div>
+      </div>
+      <button class="x-btn" onclick="closeModal()">×</button>
+    </div>
+    <div class="modal-price">
+      <div class="p mono" id="mPrice">—</div>
+      <div class="c mono" id="mChange">—</div>
+    </div>
+    <div class="posbar" id="posBar"></div>
+    <div class="metrics">
+      <h3 id="metricsTitle">Key Metrics</h3>
+      <div id="mBody"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ---------- Portfolio data (cost basis: June 26, 2026 close) ----------
+const CASH = 70913.10;
+const INVESTED_COST = 929086.90;
+const FUND = 1000000;
+const HOLDINGS = [
+ {sym:"JPM",  name:"JPMorgan Chase & Co.", sector:"Financials",            shares:455,  costPx:329.05, costTotal:149717.75, m:{"P/E":"15.7","EPS (TTM)":"$21.12","P/B":"2.5","D/E":"3.39","ROE":"16.3%","Net Margin":"20.7%","Div Yield":"1.79%","Mkt Cap":"$881B"}},
+ {sym:"RY",   name:"Royal Bank of Canada", sector:"Financials",            shares:689,  costPx:203.0527, costTotal:139903.33, note:"USD listing", m:{"P/E":"18.7","EPS (TTM)":"$15.89","P/B":"2.9","D/E":"2.77","ROE":"16.0%","Net Margin":"18.4%","Div Yield":"2.21%","Mkt Cap":"C$400B"}},
+ {sym:"BAC",  name:"Bank of America Corp.", sector:"Financials",           shares:2073, costPx:57.88,  costTotal:119985.24, m:{"P/E":"14.2","EPS (TTM)":"$4.37","P/B":"1.4","D/E":"1.28","ROE":"10.5%","Net Margin":"18.1%","Div Yield":"1.94%","Mkt Cap":"$410B"}},
+ {sym:"GOOGL",name:"Alphabet Inc.", sector:"Communication Services",       shares:414,  costPx:337.39, costTotal:139679.46, m:{"P/E":"25.5","EPS (TTM)":"$13.24","P/B":"8.5","D/E":"0.19","ROE":"39.0%","Net Margin":"37.9%","Div Yield":"0.25%","Mkt Cap":"$4.08T"}},
+ {sym:"META", name:"Meta Platforms Inc.", sector:"Communication Services", shares:218,  costPx:550.25, costTotal:119954.50, m:{"P/E":"19.7","EPS (TTM)":"$27.86","P/B":"5.7","D/E":"0.36","ROE":"33.2%","Net Margin":"32.8%","Div Yield":"0.38%","Mkt Cap":"$1.40T"}},
+ {sym:"PG",   name:"Procter & Gamble Co.", sector:"Consumer Staples",      shares:604,  costPx:148.95, costTotal:89965.80,  m:{"P/E":"21.3","EPS (TTM)":"$6.90","P/B":"6.6","D/E":"0.68","ROE":"31.3%","Net Margin":"19.2%","Div Yield":"2.86%","Mkt Cap":"$346B"}},
+ {sym:"KO",   name:"Coca-Cola Co.", sector:"Consumer Staples",             shares:968,  costPx:82.63,  costTotal:79985.84,  m:{"P/E":"25.9","EPS (TTM)":"$3.18","P/B":"10.6","D/E":"1.30","ROE":"43.6%","Net Margin":"27.8%","Div Yield":"2.52%","Mkt Cap":"$355B"}},
+ {sym:"JNJ",  name:"Johnson & Johnson", sector:"Health Care",              shares:353,  costPx:254.66, costTotal:89894.98,  m:{"P/E":"29.4","EPS (TTM)":"$8.60","P/B":"7.7","D/E":"0.68","ROE":"26.3%","Net Margin":"21.8%","Div Yield":"2.06%","Mkt Cap":"$613B"}},
+];
+const SECTOR_COLOR = {"Financials":"#6ea8ff","Communication Services":"#b388ff","Consumer Staples":"#1ecb97","Health Care":"#ffa657","Cash":"#5a5e64"};
+const BADGE_COLOR = {"Financials":"#6ea8ff","Communication Services":"#b388ff","Consumer Staples":"#1ecb97","Health Care":"#ffa657"};
+// per-holding palette for "by holding" allocation view
+const STOCK_COLOR = {JPM:"#6ea8ff",RY:"#3f7fe0",BAC:"#88b8ff",GOOGL:"#b388ff",META:"#8a5cf0",PG:"#1ecb97",KO:"#3dd8a0",JNJ:"#ffa657",Cash:"#5a5e64"};
+// company domains for logos (Clearbit → Google favicon → initials fallback)
+const DOMAIN = {JPM:"jpmorganchase.com",RY:"rbc.com",BAC:"bankofamerica.com",GOOGL:"google.com",META:"meta.com",PG:"pg.com",KO:"coca-cola.com",JNJ:"jnj.com"};
+const EXCH = {JPM:"NYSE",RY:"NYSE",BAC:"NYSE",GOOGL:"Nasdaq",META:"Nasdaq",PG:"NYSE",KO:"NYSE",JNJ:"NYSE"};
+function badgeHTML(sym,sector,cls){
+  return `<div class="tkr-badge ${cls||''}"><img data-sym="${sym}" data-sector="${sector}" data-step="1" src="https://logo.clearbit.com/${DOMAIN[sym]}" alt="${sym}" onerror="logoErr(this)"/></div>`;
+}
+function logoErr(img){
+  const sym=img.dataset.sym, sector=img.dataset.sector;
+  if(img.dataset.step==="1"){ img.dataset.step="2"; img.src="https://www.google.com/s2/favicons?domain="+DOMAIN[sym]+"&sz=64"; return; }
+  const box=img.parentNode; box.classList.add("noimg"); box.style.background=BADGE_COLOR[sector]||"#888"; box.style.color="#0a0d12"; box.textContent=sym.slice(0,3);
+}
+let allocMode="sector";
+function setAlloc(m){ allocMode=m; document.querySelectorAll("#allocSeg button").forEach(b=>b.classList.toggle("on",b.dataset.m===m)); render(); }
+let sortDir="desc";
+function toggleDir(){ sortDir = sortDir==="asc"?"desc":"asc"; document.getElementById("sortDirBtn").textContent = sortDir==="asc"?"↑ Asc":"↓ Desc"; render(); }
+
+// live state: sym -> {price, prevClose, dayHigh, dayLow, w52High, w52Low, volume, mktPrice}
+const live = {};
+HOLDINGS.forEach(h=>{ live[h.sym] = {price:h.costPx, prevClose:h.costPx, seeded:true}; });
+let hasLive = false;
+
+// ---------- Yahoo fetch with proxy fallbacks ----------
+const isLocal = ["localhost","127.0.0.1","[::1]"].includes(location.hostname);
+// served over http/https = local launcher OR a host like Netlify, where /yahoo/ is proxied server-side
+const served = location.protocol==="http:" || location.protocol==="https:";
+function proxies(path){
+  const q1="https://query1.finance.yahoo.com/"+path;
+  const q2="https://query2.finance.yahoo.com/"+path;
+  const list=[];
+  if(served) list.push("/yahoo/"+path);                        // local launcher OR Netlify function (no CORS, reliable)
+  list.push("https://api.codetabs.com/v1/proxy/?quest="+encodeURIComponent(q1));
+  list.push("https://api.allorigins.win/raw?url="+encodeURIComponent(q1));
+  list.push("https://corsproxy.io/?url="+encodeURIComponent(q1));
+  list.push("https://api.codetabs.com/v1/proxy/?quest="+encodeURIComponent(q2));
+  list.push("https://thingproxy.freeboard.io/fetch/"+q1);
+  list.push(q1);                                               // direct (same-origin / permissive)
+  return list;
+}
+async function yfetch(path){
+  let lastErr;
+  for(const url of proxies(path)){
+    try{
+      const res = await fetch(url,{cache:"no-store"});
+      if(!res.ok){lastErr="HTTP "+res.status;continue;}
+      const j = await res.json();
+      if(j && j.chart && j.chart.result) return j;
+      if(j && j.chart && j.chart.error){lastErr=j.chart.error.description;continue;}
+    }catch(e){ lastErr=e.message; }
+  }
+  throw new Error(lastErr||"fetch failed");
+}
+
+// ---------- Live quote refresh ----------
+let failCount=0;
+async function refreshOne(h){
+  try{
+    const j = await yfetch("v8/finance/chart/"+h.sym+"?range=1d&interval=1m");
+    const r = j.chart.result[0], meta = r.meta;
+    const price = meta.regularMarketPrice ?? lastClose(r) ?? live[h.sym].price;
+    const prev = meta.chartPreviousClose ?? meta.previousClose ?? price;
+    const prevP = live[h.sym].price;
+    live[h.sym] = {
+      price, prevClose:prev, seeded:false,
+      dayHigh:meta.regularMarketDayHigh, dayLow:meta.regularMarketDayLow,
+      w52High:meta.fiftyTwoWeekHigh, w52Low:meta.fiftyTwoWeekLow,
+      volume:meta.regularMarketVolume, currency:meta.currency, exch:meta.fullExchangeName||meta.exchangeName,
+      dir: price>prevP?"up":(price<prevP?"dn":"")
+    };
+    return true;
+  }catch(e){ return false; }
+}
+function lastClose(r){
+  try{const a=r.indicators.quote[0].close;for(let i=a.length-1;i>=0;i--)if(a[i]!=null)return a[i];}catch(e){}return null;
+}
+let lastUpdatedStr="—";
+async function refreshAll(){
+  const results = await Promise.all(HOLDINGS.map(refreshOne));
+  const ok = results.filter(Boolean).length;
+  if(ok>0){ hasLive=true; failCount=0; banner(false);
+    lastUpdatedStr=new Date().toLocaleTimeString();
+    setStatus("live","Last updated "+lastUpdatedStr);
+  } else {
+    failCount++; setStatus("err","Last updated "+lastUpdatedStr);
+    if(failCount>=2) banner(true);
+  }
+  render();
+  updateModalLive();
+}
+function updateModalLive(){
+  if(!document.getElementById("overlay").classList.contains("open")) return;
+  if(curMode.type==="stock"){
+    const h=HOLDINGS.find(x=>x.sym===curMode.sym), L=live[curMode.sym];
+    stockHeader(h,L);
+  } else {
+    portfolioHeader();
+    renderPortfolioMetrics();
+  }
+}
+function setStatus(cls,txt){ const d=document.getElementById("dot"); d.className="dot "+(cls==="live"?"live":cls==="warn"?"warn":cls==="err"?"err":""); document.getElementById("statusTxt").textContent=txt; }
+function banner(show){
+  const b=document.getElementById("banner");
+  b.className="banner"+(show?" show":"");
+  b.innerHTML = "⚠ Couldn’t reach live prices from this page. For reliable live data, run the included <b>run_dashboard.py</b> launcher (double-click or <code>python3 run_dashboard.py</code>). Showing June 26 close meanwhile.";
+}
+
+// ---------- Calculations ----------
+function calc(){
+  let mv=0, dayBase=0, dayNow=0;
+  const rows = HOLDINGS.map(h=>{
+    const L=live[h.sym], price=L.price, value=price*h.shares;
+    const retD=value-h.costTotal, retP=retD/h.costTotal*100;
+    const prevVal=(L.prevClose||price)*h.shares;
+    const dayD=value-prevVal, dayP=prevVal?dayD/prevVal*100:0;
+    mv+=value; dayBase+=prevVal; dayNow+=value;
+    return {...h, price, value, retD, retP, dayD, dayP, weight:0};
+  });
+  const net = mv + CASH;
+  rows.forEach(r=>r.weight = net? r.value/net*100 : 0);
+  return {rows, mv, net, totRet:mv-INVESTED_COST, totRetPct:(mv-INVESTED_COST)/INVESTED_COST*100,
+          dayD:dayNow-dayBase, dayP:dayBase?(dayNow-dayBase)/dayBase*100:0};
+}
+const fmt=(n)=>n.toLocaleString("en-US",{style:"currency",currency:"USD",minimumFractionDigits:2,maximumFractionDigits:2});
+const fmt0=(n)=>n.toLocaleString("en-US",{style:"currency",currency:"USD",maximumFractionDigits:0});
+const sgn=(n)=>(n>=0?"+":"")+fmt(n);
+const pct=(n)=>(n>=0?"+":"")+n.toFixed(2)+"%";
+const cls=(n)=>n>0?"pos":(n<0?"neg":"");
+
+// ---------- Render ----------
+let prevPriceShown={};
+function render(){
+  const data=calc();
+  // hero
+  document.getElementById("netWorth").textContent=fmt(data.net);
+  setEl("totRet",sgn(data.totRet),cls(data.totRet));
+  setEl("totRetPct","("+pct(data.totRetPct)+")",cls(data.totRet));
+  setEl("dayRet",sgn(data.dayD),cls(data.dayD));
+  setEl("dayRetPct","("+pct(data.dayP)+")",cls(data.dayD));
+  document.getElementById("mktVal").textContent=fmt(data.mv);
+
+  // filter + sort
+  let rows=data.rows.slice();
+  const fs=document.getElementById("filterSector").value;
+  if(fs && fs!=="all") rows=rows.filter(r=>r.sector===fs);
+  const field=document.getElementById("sortBy").value;
+  const dir=sortDir==="asc"?1:-1;
+  if(field==="sector"){
+    rows.sort((a,b)=> (dir*a.sector.localeCompare(b.sector)) || (b.value-a.value));
+  } else if(field==="name"){
+    rows.sort((a,b)=> dir*a.name.localeCompare(b.name));
+  } else {
+    const kf={ret:r=>r.retP,day:r=>r.dayP,val:r=>r.value,weight:r=>r.weight,price:r=>r.price}[field];
+    rows.sort((a,b)=> dir*(kf(a)-kf(b)));
+  }
+
+  const tb=document.getElementById("tbody"); tb.innerHTML="";
+  let curSec=null;
+  rows.forEach(r=>{
+    if(field==="sector" && r.sector!==curSec){ curSec=r.sector;
+      const tr=document.createElement("tr"); tr.className="sec-row";
+      tr.innerHTML=`<td colspan="7">${r.sector}</td>`; tb.appendChild(tr);
+    }
+    const tr=document.createElement("tr"); tr.onclick=()=>openStock(r.sym);
+    const flash = (prevPriceShown[r.sym]!=null && r.price!==prevPriceShown[r.sym]) ? (r.price>prevPriceShown[r.sym]?"flash-up":"flash-dn"):"";
+    prevPriceShown[r.sym]=r.price;
+    tr.innerHTML=`
+      <td class="l"><div class="stock-cell">
+        ${badgeHTML(r.sym,r.sector)}
+        <div><div class="nm">${r.name}</div><div class="tk">${r.sym} · ${r.weight.toFixed(1)}%</div></div>
+      </div></td>
+      <td class="mono hide-sm">${r.shares.toLocaleString()}</td>
+      <td class="mono hide-sm">${fmt(r.costPx)}</td>
+      <td class="mono ${flash}">${fmt(r.price)}</td>
+      <td class="mono">${fmt(r.value)}</td>
+      <td class="mono ${cls(r.retD)}">${sgn(r.retD)}<div class="tk ${cls(r.retD)}">${pct(r.retP)}</div></td>
+      <td class="mono ${cls(r.dayD)}">${pct(r.dayP)}</td>`;
+    tb.appendChild(tr);
+  });
+  renderAlloc(data);
+}
+function setEl(id,txt,c){const e=document.getElementById(id);e.textContent=txt;e.className="mono "+(c||"");}
+
+// ---------- Allocation donut ----------
+let donutChart;
+function renderAlloc(data){
+  let labels, vals, colors;
+  if(allocMode==="stock"){
+    const rs=data.rows.slice().sort((a,b)=>b.value-a.value);
+    labels=rs.map(r=>r.sym).concat(["Cash"]);
+    vals=rs.map(r=>r.value).concat([CASH]);
+    colors=labels.map(l=>STOCK_COLOR[l]||"#888");
+  } else {
+    const bySec={}; data.rows.forEach(r=>{bySec[r.sector]=(bySec[r.sector]||0)+r.value;});
+    labels=Object.keys(bySec).concat(["Cash"]);
+    vals=labels.map(l=>l==="Cash"?CASH:bySec[l]);
+    colors=labels.map(l=>SECTOR_COLOR[l]);
+  }
+  const net=data.net;
+  document.getElementById("allocTotal").textContent=fmt0(net);
+  if(!donutChart){
+    donutChart=new Chart(document.getElementById("donut"),{
+      type:"doughnut",
+      data:{labels,datasets:[{data:vals,backgroundColor:colors,borderColor:"#151617",borderWidth:2,hoverOffset:7}]},
+      options:{responsive:true,maintainAspectRatio:false,cutout:"66%",animation:{duration:550},plugins:{legend:{display:false},
+        tooltip:{callbacks:{label:c=>" "+c.label+": "+fmt(c.raw)+" ("+(c.raw/net*100).toFixed(1)+"%)"}}}}
+    });
+  } else {
+    donutChart.data.labels=labels; donutChart.data.datasets[0].data=vals; donutChart.data.datasets[0].backgroundColor=colors;
+    donutChart.options.plugins.tooltip.callbacks.label=c=>" "+c.label+": "+fmt(c.raw)+" ("+(c.raw/net*100).toFixed(1)+"%)";
+    donutChart.update();
+  }
+  const leg=document.getElementById("legend"); leg.innerHTML="";
+  labels.forEach((l,i)=>{
+    const v=vals[i], p=v/net*100;
+    const nm = allocMode==="stock" ? (l==="Cash"?"Cash":(HOLDINGS.find(h=>h.sym===l)||{}).name||l) : l;
+    const row=document.createElement("div"); row.className="row";
+    row.innerHTML=`<div class="lft"><span class="sw" style="background:${colors[i]}"></span><span>${nm}</span><span class="amt">${fmt0(v)}</span></div><span class="pct">${p.toFixed(1)}%</span>`;
+    leg.appendChild(row);
+  });
+}
+
+// ---------- Detail modal (metrics, no charts) ----------
+let curMode={type:"stock",sym:null};
+function openStock(sym){
+  const h=HOLDINGS.find(x=>x.sym===sym), L=live[sym];
+  curMode={type:"stock",sym};
+  const mb=document.getElementById("mBadge"); mb.className="tkr-badge"; mb.style.background="#fff"; mb.style.color="#0a0d12";
+  mb.innerHTML=`<img data-sym="${sym}" data-sector="${h.sector}" data-step="1" src="https://logo.clearbit.com/${DOMAIN[sym]}" alt="${sym}" onerror="logoErr(this)"/>`;
+  document.getElementById("mName").textContent=h.name;
+  document.getElementById("mSub").innerHTML=`${sym} · ${EXCH[sym]} · <span class="badge" style="background:${BADGE_COLOR[h.sector]}22;color:${BADGE_COLOR[h.sector]}">${h.sector}</span>${h.note?" · "+h.note:""}`;
+  stockHeader(h,L);
+  document.getElementById("metricsTitle").textContent="Key Metrics — "+sym;
+  renderStockMetrics(h);
+  document.getElementById("overlay").classList.add("open");
+}
+function stockHeader(h,L){
+  const price=L.price, day=price-(L.prevClose||price), dayp=L.prevClose?day/L.prevClose*100:0;
+  document.getElementById("mPrice").textContent=fmt(price);
+  const c=document.getElementById("mChange"); c.textContent=sgn(day)+" ("+pct(dayp)+") today"; c.className="c mono "+cls(day);
+  const val=price*h.shares, retD=val-h.costTotal, retP=retD/h.costTotal*100;
+  document.getElementById("posBar").innerHTML=pstat("Shares",h.shares.toLocaleString())+pstat("Avg Cost",fmt(h.costPx))
+    +pstat("Mkt Value",fmt(val))+pstat("Total Return",sgn(retD)+" · "+pct(retP),cls(retD));
+}
+function openPortfolio(){
+  curMode={type:"portfolio"};
+  const mb=document.getElementById("mBadge"); mb.className="tkr-badge"; mb.style.background="linear-gradient(135deg,#eceadf,#cfcab7)"; mb.style.color="#1a1a16";
+  mb.innerHTML=`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="M7 21h10"/><path d="M12 3v18"/><path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/></svg>`;
+  document.getElementById("mName").textContent="Equilibrium Growth Fund";
+  document.getElementById("mSub").innerHTML=`<span class="badge" style="background:rgba(205,238,90,.16);color:#cdee5a">FUND</span> · 8 holdings + cash`;
+  portfolioHeader();
+  document.getElementById("metricsTitle").textContent="Fund Key Statistics";
+  renderPortfolioMetrics();
+  document.getElementById("overlay").classList.add("open");
+}
+function portfolioHeader(){
+  const d=calc();
+  document.getElementById("mPrice").textContent=fmt(d.net);
+  const c=document.getElementById("mChange"); c.textContent=sgn(d.totRet)+" ("+pct(d.totRetPct)+") since June 26"; c.className="c mono "+cls(d.totRet);
+  document.getElementById("posBar").innerHTML=pstat("Invested",fmt0(INVESTED_COST))+pstat("Cash",fmt0(CASH))
+    +pstat("Market Value",fmt(d.mv))+pstat("Today",sgn(d.dayD)+" · "+pct(d.dayP),cls(d.dayD));
+}
+function pstat(k,v,c){return `<div class="pstat"><div class="pk">${k}</div><div class="pv ${c||''}">${v}</div></div>`;}
+const _num=s=>parseFloat(String(s).replace(/[^0-9.\-]/g,""));
+function msec(title,items){
+  return `<div class="msec"><div class="msec-h">${title}</div><div class="mrows">`+
+    items.map(it=>`<div class="mrow"><span class="ml">${it[0]}</span><span class="mv ${it[2]||''}">${it[1]}</span></div>`).join("")+
+    `</div></div>`;
+}
+function renderStockMetrics(h){
+  const m=h.m;
+  let html="";
+  html+=msec("Valuation",[["P/E ratio",m["P/E"]],["Price / book",m["P/B"]],["EPS (TTM)",m["EPS (TTM)"]]]);
+  html+=msec("Profitability & income",[["Return on equity",m["ROE"]],["Net margin",m["Net Margin"]],["Dividend yield",m["Div Yield"]]]);
+  html+=msec("Balance sheet & size",[["Debt / equity",m["D/E"]],["Market cap",m["Mkt Cap"]]]);
+  document.getElementById("mBody").innerHTML=html;
+}
+function renderPortfolioMetrics(){
+  const d=calc();
+  let totV=0,peW=0,dyW=0;
+  d.rows.forEach(r=>{const h=HOLDINGS.find(x=>x.sym===r.sym);totV+=r.value;peW+=r.value*_num(h.m["P/E"]);dyW+=r.value*_num(h.m["Div Yield"]);});
+  const wPE=(peW/totV).toFixed(1), wDY=(dyW/totV).toFixed(2)+"%";
+  const top=d.rows.slice().sort((a,b)=>b.retP-a.retP)[0];
+  const lag=d.rows.slice().sort((a,b)=>a.retP-b.retP)[0];
+  const big=d.rows.slice().sort((a,b)=>b.weight-a.weight)[0];
+  const nSec=new Set(d.rows.map(r=>r.sector)).size;
+  let html="";
+  html+=msec("Performance",[
+    ["Total return",sgn(d.totRet),cls(d.totRet)],
+    ["Total return %",pct(d.totRetPct),cls(d.totRet)],
+    ["Today",sgn(d.dayD),cls(d.dayD)],
+    ["Today %",pct(d.dayP),cls(d.dayD)],
+  ]);
+  html+=msec("Value",[
+    ["Net worth",fmt(d.net)],
+    ["Market value",fmt(d.mv)],
+    ["Invested (cost)",fmt(INVESTED_COST)],
+    ["Cash",fmt(CASH)],
+  ]);
+  html+=msec("Composition",[
+    ["Holdings",String(HOLDINGS.length)],
+    ["Sectors",String(nSec)],
+    ["Largest position",big.sym+" · "+big.weight.toFixed(1)+"%"],
+    ["Cash weight",(CASH/d.net*100).toFixed(1)+"%"],
+  ]);
+  html+=msec("Quality & movers",[
+    ["Wtd. avg P/E",wPE],
+    ["Wtd. dividend yield",wDY],
+    ["Top performer",top.sym+" "+pct(top.retP),cls(top.retP)],
+    ["Lagging",lag.sym+" "+pct(lag.retP),cls(lag.retP)],
+  ]);
+  document.getElementById("mBody").innerHTML=html;
+}
+function closeModal(){document.getElementById("overlay").classList.remove("open");}
+document.addEventListener("keydown",e=>{if(e.key==="Escape")closeModal();});
+
+// ---------- Init ----------
+function initFilter(){
+  const sel=document.getElementById("filterSector");
+  const secs=["all",...new Set(HOLDINGS.map(h=>h.sector))];
+  sel.innerHTML=secs.map(s=>`<option value="${s}">${s==="all"?"All sectors":s}</option>`).join("");
+}
+// header sort shortcuts
+document.querySelectorAll("thead th").forEach(th=>{
+  th.addEventListener("click",()=>{
+    const map={name:"name",val:"val",ret:"ret",day:"day",price:"price",shares:"weight",cost:"val"};
+    const s=map[th.dataset.s]; if(s){document.getElementById("sortBy").value=s; render();}
+  });
+});
+
+initFilter(); render(); setStatus("warn","Last updated —");
+refreshAll();
+setInterval(refreshAll, 20000);  // 20s auto-refresh
+</script>
+</body>
+</html>
